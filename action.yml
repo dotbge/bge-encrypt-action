@@ -1,0 +1,100 @@
+name: 'DotBGE File Encryption'
+author: 'DotBGE'
+description: 'Encrypt CI build artifacts with BGE v3 (RSA-4096 + AES-256-GCM) using a public .bgekey — zero private keys in CI.'
+
+branding:
+  icon: 'lock'
+  color: 'blue'
+
+inputs:
+  input:
+    description: 'File, folder, or newline-separated list of paths to encrypt. Required unless install-only is true.'
+    required: false
+    default: ''
+  output:
+    description: 'Output .bge file or directory path. Optional — defaults to <input>.bge, <folder>.zip.bge (with archive: true), or <folder>_bge/.'
+    required: false
+    default: ''
+  recipient-key:
+    description: 'Public .bgekey identity card or RSA-4096 .pub.pem public key: either a repository file path (e.g. .github/keys/release.bgekey) or inline public key text (e.g. from vars). Never pass a private key.'
+    required: false
+    default: ''
+  recipient-id:
+    description: 'Expected 16-hex recipient Key ID (strongly recommended). Aborts before encrypting if the imported public key does not match.'
+    required: false
+    default: ''
+  password:
+    description: 'Passphrase for password-mode encryption (use secrets; mutually exclusive with recipient-key). Delivered strictly via BGE_PASSPHRASE env var.'
+    required: false
+    default: ''
+  archive:
+    description: 'Bundle a folder or multiple input paths into a single .bge archive to hide internal filenames (true/false).'
+    required: false
+    default: 'false'
+  force:
+    description: 'Overwrite existing output path (true/false).'
+    required: false
+    default: 'false'
+  verify:
+    description: 'Verify output container framing, exact byte length, and recipient Key ID after encryption (true/false).'
+    required: false
+    default: 'true'
+  version:
+    description: 'bge CLI release version to download and SHA-256 verify (must be >= 0.2.0).'
+    required: false
+    default: '0.2.1'
+  sha256:
+    description: 'Optional expected 64-hex SHA-256 digest of the downloaded bge release archive (overrides built-in checksum and SHA256SUMS).'
+    required: false
+    default: ''
+  install-only:
+    description: 'Only download, SHA-256 verify, and add bge to PATH without running bge encrypt (true/false).'
+    required: false
+    default: 'false'
+
+outputs:
+  bge-version:
+    description: 'Installed bge CLI version.'
+    value: ${{ steps.install.outputs.bge-version }}
+  output-path:
+    description: 'Path to the generated .bge file or encrypted folder.'
+    value: ${{ steps.encrypt.outputs.output-path }}
+  key-id:
+    description: 'Uppercase 16-hex recipient Key ID used for RSA encryption (empty in password mode or install-only).'
+    value: ${{ steps.encrypt.outputs.key-id }}
+  verified:
+    description: 'Whether post-encryption verification succeeded (true/false).'
+    value: ${{ steps.encrypt.outputs.verified }}
+  sha256:
+    description: 'Lowercase SHA-256 hex digest of the generated .bge file (empty for folder mirror output or install-only).'
+    value: ${{ steps.encrypt.outputs.sha256 }}
+  result-json:
+    description: 'Compact JSON envelope emitted by bge encrypt --json.'
+    value: ${{ steps.encrypt.outputs.result-json }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install and verify bge CLI
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_SHA256: ${{ inputs.sha256 }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/install-bge.sh"
+
+    - name: Encrypt and verify artifact
+      id: encrypt
+      shell: bash
+      env:
+        BGE_BIN: ${{ steps.install.outputs.bge-bin }}
+        INPUT_INSTALL_ONLY: ${{ inputs.install-only }}
+        INPUT_INPUT: ${{ inputs.input }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_RECIPIENT_KEY: ${{ inputs.recipient-key }}
+        INPUT_RECIPIENT_ID: ${{ inputs.recipient-id }}
+        INPUT_PASSWORD: ${{ inputs.password }}
+        INPUT_ARCHIVE: ${{ inputs.archive }}
+        INPUT_FORCE: ${{ inputs.force }}
+        INPUT_VERIFY: ${{ inputs.verify }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/encrypt.sh"
