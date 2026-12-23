@@ -1,0 +1,110 @@
+name: CI (macOS)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-macos:
+    name: Test (macos-latest)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout action
+        uses: actions/checkout@v7
+
+      - name: Install bge only (install-only mode)
+        id: setup
+        uses: ./
+        with:
+          install-only: 'true'
+
+      - name: Generate ephemeral test key pair & fixtures
+        id: fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p testdata/folder
+          printf 'single file secret payload\n' > testdata/single.txt
+          printf 'nested alpha\n' > testdata/folder/alpha.txt
+          printf 'nested beta\n' > testdata/folder/beta.txt
+
+          bge keygen -o testdata/alice --json >/dev/null
+          KID="$(bge card testdata/alice.pub.pem -n "Alice CI" -o testdata/alice.bgekey --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["keyId"].upper())')"
+
+          {
+            echo "key-id=${KID}"
+            echo "bgekey-inline<<__BGEKEY_EOF__"
+            cat testdata/alice.bgekey
+            printf '\n__BGEKEY_EOF__\n'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Test 1 — Single file with .bgekey file + pinned recipient-id
+        id: t1
+        uses: ./
+        with:
+          input: testdata/single.txt
+          output: testdata/single.txt.bge
+          recipient-key: testdata/alice.bgekey
+          recipient-id: ${{ steps.fixtures.outputs.key-id }}
+
+      - name: Verify Test 1 decryption round-trip
+        shell: bash
+        env:
+          OUT_VERIFIED: ${{ steps.t1.outputs.verified }}
+          OUT_KEY_ID: ${{ steps.t1.outputs.key-id }}
+          EXPECTED_KEY_ID: ${{ steps.fixtures.outputs.key-id }}
+          OUT_SHA256: ${{ steps.t1.outputs.sha256 }}
+          OUT_PATH: ${{ steps.t1.outputs.output-path }}
+        run: |
+          set -euo pipefail
+          test "$OUT_VERIFIED" = "true"
+          test "$OUT_KEY_ID" = "$EXPECTED_KEY_ID"
+          test -n "$OUT_SHA256"
+          bge decrypt "$OUT_PATH" -k testdata/alice.pem -o testdata/single.out.txt --json
+          diff -u testdata/single.txt testdata/single.out.txt
+
+      - name: Test 2 — Folder archive with inline .bgekey content
+        id: t2
+        uses: ./
+        with:
+          input: testdata/folder
+          archive: 'true'
+          output: testdata/bundle.bge
+          recipient-key: ${{ steps.fixtures.outputs.bgekey-inline }}
+          recipient-id: ${{ steps.fixtures.outputs.key-id }}
+
+      - name: Verify Test 2 archive extraction round-trip
+        shell: bash
+        env:
+          OUT_VERIFIED: ${{ steps.t2.outputs.verified }}
+          OUT_PATH: ${{ steps.t2.outputs.output-path }}
+        run: |
+          set -euo pipefail
+          test "$OUT_VERIFIED" = "true"
+          mkdir -p testdata/unpacked
+          bge decrypt "$OUT_PATH" -k testdata/alice.pem -x -o testdata/unpacked --json
+          diff -ru testdata/folder testdata/unpacked/folder
+
+      - name: Test 3 — Password mode (via BGE_PASSPHRASE env)
+        id: t3
+        uses: ./
+        with:
+          input: testdata/single.txt
+          output: testdata/password.bge
+          password: 'ci-ephemeral-passphrase-not-a-secret'
+
+      - name: Verify Test 3 decryption
+        shell: bash
+        env:
+          OUT_VERIFIED: ${{ steps.t3.outputs.verified }}
+          OUT_PATH: ${{ steps.t3.outputs.output-path }}
+        run: |
+          set -euo pipefail
+          test "$OUT_VERIFIED" = "true"
+          BGE_PW='ci-ephemeral-passphrase-not-a-secret' \
+            bge decrypt "$OUT_PATH" --password-env BGE_PW -o testdata/pw.out.txt --json
+          diff -u testdata/single.txt testdata/pw.out.txt
