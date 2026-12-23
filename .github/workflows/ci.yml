@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout action
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install bge only (install-only mode)
         id: setup
@@ -48,7 +48,7 @@ jobs:
             echo "key-id=${KID}"
             echo "bgekey-inline<<__BGEKEY_EOF__"
             cat testdata/alice.bgekey
-            echo "__BGEKEY_EOF__"
+            printf '\n__BGEKEY_EOF__\n'
           } >> "$GITHUB_OUTPUT"
 
       - name: Test 1 — Single file with .bgekey file + pinned recipient-id

@@ -38,7 +38,7 @@ jobs:
   seal:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build release output
         run: |
@@ -56,7 +56,7 @@ jobs:
           recipient-id: A1B2C3D4E5F6A7B8   # Replace with your 16-hex Key ID
 
       - name: Upload encrypted artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifact
           path: ${{ steps.seal.outputs.output-path }}
